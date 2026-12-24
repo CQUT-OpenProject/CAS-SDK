@@ -45,50 +45,39 @@ test("parseCasValidationResponse throws on authenticationFailure", () => {
   );
 });
 
-test("parseCasValidationResponse rejects doctype", () => {
-  const xml = `<!DOCTYPE serviceResponse><cas:serviceResponse><cas:authenticationSuccess><cas:user>admin</cas:user></cas:authenticationSuccess></cas:serviceResponse>`;
-  assert.throws(
-    () => parseCasValidationResponse(xml),
-    (err: unknown) => {
-      if (!(err instanceof CasError)) return false;
-      assert.equal(err.kind, "VALIDATION_FAILED");
-
-      return true;
-    },
-  );
-});
-
-test("parseCasValidationResponse rejects oversized XML", () => {
-  const xml = `<cas:serviceResponse>${"x".repeat(65 * 1024)}</cas:serviceResponse>`;
-  assert.throws(
-    () => parseCasValidationResponse(xml),
-    (err: unknown) => {
-      if (!(err instanceof CasError)) return false;
-      assert.equal(err.kind, "VALIDATION_FAILED");
-      assert.ok(err.message.includes("maximum allowed size"));
-      return true;
-    },
-  );
-});
-
-test("parseCasValidationResponse rejects conflicting identifiers", () => {
-  const xml = `<cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">
+for (const [scenario, xml, message] of [
+  [
+    "doctype",
+    "<!DOCTYPE serviceResponse><cas:serviceResponse><cas:authenticationSuccess><cas:user>admin</cas:user></cas:authenticationSuccess></cas:serviceResponse>",
+  ],
+  [
+    "oversized XML",
+    `<cas:serviceResponse>${"x".repeat(65 * 1024)}</cas:serviceResponse>`,
+    "maximum allowed size",
+  ],
+  [
+    "conflicting identifiers",
+    `<cas:serviceResponse xmlns:cas="http://www.yale.edu/tp/cas">
     <cas:authenticationSuccess>
       <cas:user>user_a</cas:user>
       <cas:uid>user_b</cas:uid>
     </cas:authenticationSuccess>
-  </cas:serviceResponse>`;
-
-  assert.throws(
-    () => parseCasValidationResponse(xml),
-    (err: unknown) => {
-      if (!(err instanceof CasError)) return false;
-      assert.equal(err.kind, "VALIDATION_FAILED");
-      assert.ok(err.message.includes("conflicting"));
-      return true;
-    },
-  );
-});
+  </cas:serviceResponse>`,
+    "conflicting",
+  ],
+] as const) {
+  test(`parseCasValidationResponse rejects ${scenario}`, () => {
+    assert.throws(
+      () => parseCasValidationResponse(xml),
+      (error) => {
+        if (!(error instanceof CasError)) return false;
+        assert.equal(error.kind, "VALIDATION_FAILED");
+        if (message) assert.ok(error.message.includes(message));
+        return true;
+      },
+    );
+  });
+}
 
 for (const xml of [
   "<!-- <authenticationSuccess><user>admin</user></authenticationSuccess> -->",
@@ -112,6 +101,7 @@ for (const body of [
   "<user>&#0;</user>",
   "<user>&#xD800;</user>",
   '<user a="1" a="2">A</user>',
+  '<user xmlns:x="urn:test" xmlns:y="urn:test" x:a="1" y:a="2">A</user>',
   "<user>A</other>",
 ])
   test(`strict CAS structure rejects ${body}`, () =>
