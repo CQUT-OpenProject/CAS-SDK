@@ -2,7 +2,7 @@
 
 <div align="center">
   <a href="https://www.typescriptlang.org/"><img src="https://img.shields.io/badge/TypeScript-7+-3178c6.svg?style=flat" alt="TypeScript 7 及以上"></a>
-  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22+-green.svg?style=flat" alt="Node.js 22 及以上"></a>
+  <a href="https://nodejs.org/"><img src="https://img.shields.io/badge/Node.js-22.24.0%20%2F%2024.24.0-green.svg?style=flat" alt="Node.js 22 和 24 的最低版本分别为 22.24.0 和 24.24.0"></a>
   <a href="https://pnpm.io/"><img src="https://img.shields.io/badge/pnpm-10+-orange.svg?style=flat" alt="pnpm 10 及以上"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg?style=flat" alt="MIT 许可证"></a>
 </div>
@@ -30,6 +30,8 @@ SDK 提供三个导出入口，均包含 ESM、CommonJS 与 TypeScript 类型声
 - **会话隔离**：`CasClient` 只保存配置，每次登录创建独立 Cookie 容器。
 
 ## 安装
+
+使用 Node.js 22 或 24 的项目需分别升级到至少 22.24.0 或 24.24.0。当前源码和后续构建产物采用这一要求，已发布的版本标签保留原有要求。
 
 ### 从 GitHub 安装
 
@@ -318,7 +320,7 @@ vp run check:package  # 验证打包产物与分支/标签消费方式
 - 提交前完整验证：`vp run verify`（依次执行 `vp check`、`vp test`、`vp run build` 与 `vp run check:package`）
 - 启用仓库 staged 检查：`vp hooks enable`
 
-构建输出位于 `dist/`，请勿提交到源码分支。CI 矩阵会验证 Node.js 22 与 24 的兼容性。
+构建输出位于 `dist/`，请勿提交到源码分支。开发和发布构建使用 Node.js 24.24.0，CI 分别验证 22.24.0 和 24.24.0。
 
 ## 许可证
 
