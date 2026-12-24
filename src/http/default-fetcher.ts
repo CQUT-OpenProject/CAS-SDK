@@ -1,10 +1,10 @@
 import { CasError } from "../errors/cas-error.js";
-import type { Fetcher, HttpRequest, HttpResponse } from "./types.js";
+import type { Fetcher, HttpResponse } from "./types.js";
 
 /**
  * Default Fetcher implementation using globalThis.fetch.
  */
-export const defaultFetcher: Fetcher = async (request: HttpRequest): Promise<HttpResponse> => {
+export const defaultFetcher: Fetcher = async (request) => {
   if (typeof globalThis.fetch !== "function") {
     throw new CasError(
       "CONFIGURATION_ERROR",
@@ -12,78 +12,35 @@ export const defaultFetcher: Fetcher = async (request: HttpRequest): Promise<Htt
     );
   }
 
-  const init: RequestInit = {
-    method: request.method ?? "GET",
-    redirect: "manual",
-  };
-  if (request.headers !== undefined) {
-    init.headers = request.headers;
-  }
-  if (request.body !== undefined) {
-    init.body = request.body as BodyInit;
-  }
-  if (request.signal !== undefined) {
-    init.signal = request.signal;
-  }
-
+  const init: RequestInit = { method: request.method ?? "GET", redirect: "manual" };
+  if (request.headers !== undefined) init.headers = request.headers;
+  if (request.body !== undefined) init.body = request.body;
+  if (request.signal !== undefined) init.signal = request.signal;
   return globalThis.fetch(request.url, init);
 };
 
-/**
- * Extracts all Set-Cookie header strings from Response headers.
- * Supports Fetch API Headers (including headers.getSetCookie()), Node http incoming headers, and plain objects.
- */
-export function extractResponseCookies(headers: HttpResponse["headers"]): string[] {
-  if (!headers) return [];
-
-  // Web Standard Headers object
-  if (typeof (headers as Headers).getSetCookie === "function") {
-    return (headers as Headers).getSetCookie();
-  }
-
-  if (typeof (headers as Headers).get === "function") {
-    const raw = (headers as Headers).get("set-cookie");
-    return raw ? [raw] : [];
-  }
-
-  // Plain Record object (e.g. from Axios or Node IncomingMessage)
-  const rawHeaders = headers as Record<string, string | string[] | undefined>;
-  const key = Object.keys(rawHeaders).find((name) => name.toLowerCase() === "set-cookie");
-  const setCookie = key ? rawHeaders[key] : undefined;
-
-  if (Array.isArray(setCookie)) {
-    return setCookie.filter((v): v is string => typeof v === "string");
-  }
-
-  if (typeof setCookie === "string") {
-    return [setCookie];
-  }
-
-  return [];
-}
-
-/**
- * Case-insensitively gets a single header value from HttpResponse headers.
- */
-export function getHeader(headers: HttpResponse["headers"], name: string): string | undefined {
+function recordHeader(headers: HttpResponse["headers"], name: string) {
   if (!headers) return undefined;
 
-  if (typeof (headers as Headers).get === "function") {
-    return (headers as Headers).get(name) ?? undefined;
+  const record = headers as Record<string, string | string[] | undefined>;
+  const target = name.toLowerCase();
+  const key = Object.keys(record).find((key) => key.toLowerCase() === target);
+  return key ? record[key] : undefined;
+}
+
+export function extractResponseCookies(headers: HttpResponse["headers"]): string[] {
+  if (typeof headers?.getSetCookie === "function") return headers.getSetCookie();
+  if (typeof headers?.get === "function") {
+    const value = headers.get("set-cookie");
+    return value ? [value] : [];
   }
+  const value = recordHeader(headers, "set-cookie");
+  if (Array.isArray(value)) return value.filter((item) => typeof item === "string");
+  return typeof value === "string" ? [value] : [];
+}
 
-  const rawHeaders = headers as Record<string, string | string[] | undefined>;
-  const targetLower = name.toLowerCase();
-
-  for (const key of Object.keys(rawHeaders)) {
-    if (key.toLowerCase() === targetLower) {
-      const val = rawHeaders[key];
-      if (Array.isArray(val)) {
-        return val[0];
-      }
-      return val;
-    }
-  }
-
-  return undefined;
+export function getHeader(headers: HttpResponse["headers"], name: string): string | undefined {
+  if (typeof headers?.get === "function") return headers.get(name) ?? undefined;
+  const value = recordHeader(headers, name);
+  return Array.isArray(value) ? value[0] : value;
 }

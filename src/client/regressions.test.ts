@@ -89,7 +89,7 @@ test("initial redirects stop after five hops and cancel unused bodies", async ()
       requests++;
       return {
         status: 302,
-        headers: { location: "/again" },
+        headers: { LoCaTiOn: ["/again", "/ignored"] },
         body: new ReadableStream({
           cancel() {
             cancelled++;

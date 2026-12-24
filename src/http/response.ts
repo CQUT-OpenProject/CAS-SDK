@@ -11,10 +11,14 @@ export function abortError(signal: AbortSignal, step: string): CasError {
   );
 }
 
-export function deadline(signal?: AbortSignal, timeoutMs = 30_000): AbortSignal {
+export function validateTimeout(timeoutMs: number): void {
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
     throw new CasError("CONFIGURATION_ERROR", "timeoutMs must be a positive 32-bit integer");
   }
+}
+
+export function deadline(signal?: AbortSignal, timeoutMs = 30_000): AbortSignal {
+  validateTimeout(timeoutMs);
   const timeout = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
