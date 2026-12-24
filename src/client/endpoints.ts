@@ -7,17 +7,10 @@ export function normalizeBaseUrl(value: string): string {
 
 export function resolveCasLoginUrl(
   uisBaseUrl: string,
-  finalUrl: string,
+  path: string,
   fallbackApplicationCode: string,
 ): string {
-  try {
-    const parsed = new URL(finalUrl);
-    const match = parsed.pathname.match(/^\/center-auth-server\/([^/]+)\/cas\/login$/);
-    if (match?.[1]) {
-      return `${uisBaseUrl}/center-auth-server/${match[1]}/cas/login`;
-    }
-  } catch {
-    // noop; fallback
-  }
-  return `${uisBaseUrl}/center-auth-server/${fallbackApplicationCode}/cas/login`;
+  const match = path.match(/^\/center-auth-server\/([^/]+)\/cas\/login$/);
+  const code = match?.[1] ?? fallbackApplicationCode;
+  return `${uisBaseUrl}/center-auth-server/${code}/cas/login`;
 }

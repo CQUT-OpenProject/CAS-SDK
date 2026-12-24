@@ -128,17 +128,14 @@ for (const stage of ["doLogin", "acquireServiceTicket", "validateServiceTicket"]
         return new Response(null, { status: 503 });
       },
     });
-    const promise =
-      stage === "doLogin"
-        ? client.doLogin(credentials, base, options())
-        : stage === "acquireServiceTicket"
-          ? client.acquireServiceTicket(
-              base + "/cas/login",
-              credentials.serviceUrl,
-              base,
-              options(),
-            )
-          : client.validateServiceTicket("ST-synthetic", credentials.serviceUrl);
+    const operations = {
+      doLogin: () => client.doLogin(credentials, base, options()),
+      acquireServiceTicket: () =>
+        client.acquireServiceTicket(base + "/cas/login", credentials.serviceUrl, base, options()),
+      validateServiceTicket: () =>
+        client.validateServiceTicket("ST-synthetic", credentials.serviceUrl),
+    };
+    const promise = operations[stage]();
     await assert.rejects(promise, { kind: "UPSTREAM_ERROR" });
     assert.equal(requests, 1);
   });
@@ -207,11 +204,9 @@ test("failure clears the login jar and safeLogin does not swallow programming er
   });
   const result = await client.safeLogin(credentials);
   assert.equal(result.ok, false);
-  if (!result.ok) {
-    assert.equal(result.error.kind, "CAPTCHA_REQUIRED");
-    assert.ok(!result.error.message.includes("synthetic-sensitive"));
-    assert.equal("rawResponse" in result.error, false);
-  }
+  assert.equal(result.error.kind, "CAPTCHA_REQUIRED");
+  assert.ok(!result.error.message.includes("synthetic-sensitive"));
+  assert.equal("rawResponse" in result.error, false);
   assert.equal(jar.getCookies(base).length, 0);
   const bug = new Error("programming bug");
   const broken = new CasClient({
