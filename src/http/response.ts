@@ -58,7 +58,8 @@ export async function readResponse(
   }
   if (!response.body) return "";
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = "";
   let size = 0;
   try {
     while (true) {
@@ -70,15 +71,9 @@ export async function readResponse(
           step,
           status: response.status,
         });
-      chunks.push(chunk.value);
+      text += decoder.decode(chunk.value, { stream: true });
     }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.length;
-    }
-    return new TextDecoder().decode(bytes);
+    return text + decoder.decode();
   } catch (cause) {
     void reader.cancel().catch(() => {});
     if (cause instanceof CasError) throw cause;

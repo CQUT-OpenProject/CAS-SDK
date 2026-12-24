@@ -222,29 +222,43 @@ test("failure clears the login jar and safeLogin does not swallow programming er
   await assert.rejects(broken.safeLogin(credentials), (error) => error === bug);
 });
 
+test("decodes split UTF-8 at the byte limit and releases the reader", async () => {
+  const xml = UIS_VALIDATION.replace("Test User", "中文");
+  const bytes = new TextEncoder().encode(xml);
+  const split = bytes.indexOf(0xe4) + 1;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes.slice(0, split));
+      controller.enqueue(bytes.slice(split));
+      controller.enqueue(new Uint8Array(65536 - bytes.length).fill(32));
+      controller.close();
+    },
+  });
+  const client = new CasClient({ fetcher: async () => ({ status: 200, headers: {}, body }) });
+  const result = await client.validateServiceTicket("ST-synthetic", credentials.serviceUrl);
+  assert.equal(result.userName, "中文");
+  assert.equal(body.locked, false);
+});
+
 for (const validate of [false, true])
   test(`stream limit cancels ${validate ? "XML" : "JSON"} response`, async () => {
     let cancelled = false;
-    const client = new CasClient({
-      fetcher: async () => ({
-        status: 200,
-        headers: {},
-        body: new ReadableStream({
-          start(c) {
-            c.enqueue(new Uint8Array(65536));
-            c.enqueue(new Uint8Array(1));
-          },
-          cancel() {
-            cancelled = true;
-          },
-        }),
-      }),
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(65536));
+        c.enqueue(new Uint8Array(1));
+      },
+      cancel() {
+        cancelled = true;
+      },
     });
+    const client = new CasClient({ fetcher: async () => ({ status: 200, headers: {}, body }) });
     const promise = validate
       ? client.validateServiceTicket("ST-synthetic", credentials.serviceUrl)
       : client.doLogin(credentials, base, options());
     await assert.rejects(promise, { kind: validate ? "VALIDATION_FAILED" : "PROTOCOL_ERROR" });
     assert.equal(cancelled, true);
+    assert.equal(body.locked, false);
   });
 
 test("body errors are network errors; invalid JSON is a protocol error", async () => {
