@@ -1,38 +1,45 @@
-# CAS-SDK 协作说明
+# CAS-SDK
 
-CAS-SDK（`@cqut-openproject/cas-sdk`）是用于 CQUT UIS / CAS 认证的 TypeScript 客户端，提供 ESM 与 CommonJS 构建。生产代码零外部依赖；认证流程已在 Node.js 22 和 24 验证。浏览器支持仅覆盖独立加密模块，Edge 与 Bun 的完整认证尚未验证。
+`@cqut-openproject/cas-sdk` is a zero-runtime-dependency TypeScript client for CQUT UIS / CAS. The root entry (`src/index.ts`) exposes `CasClient`, session and ticket types, HTTP and cookie interfaces, CAS errors and XML parsing. The standalone `./crypto` entry handles password encryption. The server-side `./identity` entry provides `CampusVerifier`, rate limiting and subject derivation. All three entries ship as ESM and CommonJS with matching TypeScript declarations.
 
-## 开发环境与命令
+## Authentication and session contracts
 
-- 本项目使用 [Vite+](https://viteplus.dev) 统一管理开发工具链，请勿使用其它工具进行管理。
-- 使用 `.node-version` 固定的 Node.js 24.21.0、Vite+（`vp`）与项目锁定的 pnpm 10；用 `vp env current` 检查实际解析结果。TypeScript 配置要求 strict、`verbatimModuleSyntax` 与 `erasableSyntaxOnly`。
-- `vp install` 安装依赖；`vp run dev` 以 watch 模式构建。
-- `vp test` 运行单元测试；运行单个文件：`vp test src/crypto/crypto.test.ts`。
-- `vp lint` 执行 Oxlint、类型感知 lint 与 TypeScript 类型检查；`vp run build` 生成 ESM / CJS 与类型声明。
-- 发布包检查使用 `vp run check:package`；格式检查使用 `vp fmt --check`。
+- Keep protocol sequencing and redirect decisions in `src/client/cas-client.ts`. A `Fetcher` performs one HTTP request, honors the abort signal, preserves individual `Set-Cookie` values and returns a streaming response. Only initialization GETs may retry once on network errors or 5xx responses. Never retry credential submissions or ticket operations.
+- Keep `CasClient` configuration separate from session state. Each login result owns its cookie jar. Use `using` or call `dispose()` in `finally`. Disposal releases local references and makes no guarantee of remote logout or secure memory erasure.
+- Preserve the distinction between `CasTicketResult` and `CasValidatedResult`. With `validate: true`, return the validated identity and omit the redeemed ticket. Keep the account match check and automatic session cleanup in `src/identity/verifier.ts`.
+- Enforce the 64 KiB JSON and XML limits while reading response streams. Keep CAS XML structure checks in `src/parser/cas-xml.ts` and reject DTDs and custom entities.
+- Keep derived subjects stable for the same secret, namespace and school UID. Changes to the input encoding or namespace default can break existing account mappings. Treat these as breaking changes and document migration implications.
 
-## 按任务查阅
+## TypeScript and runtime support
 
-- 客户端与端点：`src/client/`；Cookie：`src/cookie/`；RSA 与密码加密：`src/crypto/`；错误：`src/errors/`；HTTP：`src/http/`；CAS XML：`src/parser/`。
-- 改动认证、Cookie、加密或 XML 行为时，先查看对应实现和相邻测试，并补充覆盖新行为的回归测试。
-- 发布流程与标签约定见 `.github/workflows/publish.yml` 及相关 `scripts/`；仅在处理发布时查阅。
+- Use strict TypeScript with `NodeNext`, explicit `.js` extensions on relative imports and `import type` for type-only imports. Follow `erasableSyntaxOnly` by avoiding enums, parameter properties and runtime namespaces. Follow `vite.config.ts` formatting (two spaces, double quotes, semicolons, trailing commas, LF, 100-column print width).
+- Keep runtime code dependency-free. CI tests the minimum supported Node.js versions, 22.24.0 and 24.24.0. Browser support covers only the standalone crypto entry. Keep it independent of session and transport code. Full authentication on Edge and Bun remains unverified.
+- Keep `package.json` exports, `vite.config.ts` entries and generated declarations aligned. Preserve public signatures, result discriminants and error codes unless a breaking change is authorized. Update `README.md` examples when changing public behavior.
 
-## 实现约束
+## Code discipline and testing
 
-- 运行时实现只使用 ECMAScript / TypeScript 标准能力，不增加生产依赖。
-- 遵循 TypeScript 的 `erasableSyntaxOnly`：不用 `enum`、参数属性或运行时 `namespace`；缩进使用两个空格。
-- 认证提交与 ticket 操作不得重试；HTTP 适配器保持单跳并流式返回响应。
-- 登录结果拥有各自的会话 Cookie jar，并实现 `Disposable`；客户端只保存配置。清理只释放本地引用，不代表远端会话失效或内存已被可靠擦除。
-- 测试数据只能使用合成重建的 fixture；不得在源码或 CI 中保存真实凭据、Cookie 或 ticket。
-- 不提交 `dist/` 构建产物。
+- Reuse the existing HTTP, cookie, parser and error modules. Validate external inputs and upstream responses at their boundaries. Preserve cancellation and distinguish protocol failures from rejected credentials.
+- Read the implementation and colocated tests before changing behavior. Add regression cases in `src/**/*.test.ts` using `vite-plus/test`. Assert observable outcomes such as cookie isolation, rejection of malformed responses, session cleanup and subject stability.
+- Use synthetic fixtures and controlled fetchers for authentication tests. Keep real credentials, cookies, tickets and personal data out of source, fixtures, logs and CI output.
 
-## 验证与发布
+## Validation
 
-根据改动选择验证：通常运行 `vp check` 与相关测试；构建或包内容变更时，再运行 `vp run build` 或 `vp run check:package`。报告实际运行的命令及未运行的检查。
+Run commands from the repository root through Vite+ (`vp`). Verify development Node `24.24.0` and pnpm `10.34.9` with `vp env current`. Use `vp install` after cloning or dependency changes and `vp run dev` for watch builds.
 
-- 发布源标签格式为 `release-X.Y.Z`，安装产物使用不可变标签 `vX.Y.Z`。
-- 不覆盖已有版本标签，也不隐藏发布失败。
+Run focused tests during development (e.g. `vp test src/client/cas-client.test.ts`). For code changes, run:
 
-## 提交信息
+```bash
+vp check
+vp test
+```
 
-使用 Gitmoji 加简洁中文描述，例如：`✨ 新增 Result 模式安全登录`、`🐛 修复 XML 标签解析边界`。
+For public API, build or packaging changes, run `vp run verify`. It runs both checks above, then `vp run build` and `vp run check:package`. The package check exercises consumers of the tarball and local Git release artifacts. Rebuild first when running it separately.
+
+For standalone Markdown edits, run `vp fmt --check <files>` and `git diff --check`. Report what ran, skipped checks and remaining failures.
+
+## Workflow, Git and releases
+
+- Decide reversible details independently. Ask before making an unauthorized breaking change to the public API, authentication flow or identity mapping.
+- Commit, push or publish only on request. Keep each commit focused and use a Gitmoji followed by a concise Chinese summary, e.g. `🐛 修复 XML 标签解析边界`. Keep generated `dist/` out of source commits.
+- Follow `.github/pull_request_template.md`. Target `master` for independent changes and the preceding branch for each subsequent PR in a stack.
+- Follow `.github/workflows/publish.yml` and `scripts/prepare-release.mjs`. The source tag `release-X.Y.Z` must match the package version. The installable artifact uses the immutable tag `vX.Y.Z`. Never replace existing version tags or suppress release failures.

@@ -14,6 +14,7 @@ import {
 
 const ACCOUNT = "Test-Account";
 const PASSWORD = "test-password";
+const credentials = { account: ACCOUNT, password: PASSWORD };
 const SECRET = "synthetic-subject-secret-0123456789abcdef";
 
 interface FlowOptions {
@@ -90,7 +91,7 @@ test("verifies credentials and returns a minimal normalized identity", async () 
 test("rejects a validated identity that differs from the requested account", async () => {
   const { verifier } = verifierWith({ user: "someone-else" });
   const before = CountingJar.clears;
-  const result = await verifier.verify({ account: ACCOUNT, password: PASSWORD });
+  const result = await verifier.verify(credentials);
   assert.equal(result.ok, false);
   assert.equal(result.error?.code, "identity_mismatch");
   assert.equal(result.error?.retryable, false);
@@ -124,7 +125,7 @@ const cases: Array<[string, FlowOptions, CampusVerifyErrorCode, boolean]> = [
 for (const [name, flow, code, retryable] of cases) {
   test(`maps ${name} to ${code}`, async () => {
     const { verifier } = verifierWith(flow);
-    const result = await verifier.verify({ account: ACCOUNT, password: PASSWORD });
+    const result = await verifier.verify(credentials);
     assert.equal(result.ok, false);
     assert.equal(result.error?.code, code);
     assert.equal(result.error?.retryable, retryable);
@@ -136,15 +137,11 @@ for (const [name, flow, code, retryable] of cases) {
 
 test("distinguishes timeout from caller cancellation", async () => {
   const timed = verifierWith({ hang: true }, { timeoutMs: 20 });
-  assert.equal(
-    (await timed.verifier.verify({ account: ACCOUNT, password: PASSWORD })).error?.code,
-    "upstream_unavailable",
-  );
+  assert.equal((await timed.verifier.verify(credentials)).error?.code, "upstream_unavailable");
   const cancelled = verifierWith({ hang: true });
   const controller = new AbortController();
   const pending = cancelled.verifier.verify({
-    account: ACCOUNT,
-    password: PASSWORD,
+    ...credentials,
     signal: controller.signal,
   });
   controller.abort();
@@ -164,7 +161,7 @@ test("configuration errors are thrown, not reported as verification failures", a
     client: { fetcher: flowFetcher(), publicKey: "invalid key" },
   });
   await assert.rejects(
-    verifier.verify({ account: ACCOUNT, password: PASSWORD }),
+    verifier.verify(credentials),
     (error) => error instanceof CasError && error.kind === "CRYPTO_ERROR",
   );
 });
@@ -175,14 +172,11 @@ test("rate limits per account before contacting UIS and resets on success", asyn
     { rateLimiter: undefined }, // default MemoryRateLimiter: 5 per account
   );
   for (let i = 0; i < 5; i++)
-    assert.equal(
-      (await verifier.verify({ account: ACCOUNT, password: PASSWORD })).error?.code,
-      "invalid_credentials",
-    );
+    assert.equal((await verifier.verify(credentials)).error?.code, "invalid_credentials");
   const requests = seen.length;
   const limited = await verifier.verify({
+    ...credentials,
     account: ` ${ACCOUNT.toUpperCase()} `,
-    password: PASSWORD,
   });
   assert.equal(limited.error?.code, "rate_limited");
   assert.equal(limited.error?.retryable, true);
@@ -195,7 +189,7 @@ test("rate limits per account before contacting UIS and resets on success", asyn
     reset: async (scope, id) => void resets.push(`${scope}:${id}`),
   };
   const ok = verifierWith({}, { rateLimiter: limiter });
-  assert.equal((await ok.verifier.verify({ account: ACCOUNT, password: PASSWORD })).ok, true);
+  assert.equal((await ok.verifier.verify(credentials)).ok, true);
   assert.deepEqual(resets, ["account:test-account"]);
 });
 
@@ -209,8 +203,7 @@ test("rate limits per client key and fails closed when the limiter throws", asyn
   };
   const { verifier, seen } = verifierWith({}, { rateLimiter: limiter });
   const result = await verifier.verify({
-    account: ACCOUNT,
-    password: PASSWORD,
+    ...credentials,
     clientKey: " 203.0.113.7 ",
   });
   assert.equal(result.error?.code, "rate_limited");
@@ -228,28 +221,22 @@ test("rate limits per client key and fails closed when the limiter throws", asyn
       },
     },
   );
-  await assert.rejects(
-    broken.verifier.verify({ account: ACCOUNT, password: PASSWORD }),
-    /store down/,
-  );
+  await assert.rejects(broken.verifier.verify(credentials), /store down/);
   assert.equal(broken.seen.length, 0);
 });
 
 test("rateLimiter: false disables limiting", async () => {
   const { verifier } = verifierWith({ doLogin: { code: 401 } }, { rateLimiter: false });
   for (let i = 0; i < 8; i++)
-    assert.equal(
-      (await verifier.verify({ account: ACCOUNT, password: PASSWORD })).error?.code,
-      "invalid_credentials",
-    );
+    assert.equal((await verifier.verify(credentials)).error?.code, "invalid_credentials");
 });
 
 test("returns a stable pseudonymous sub when configured", async () => {
   const a = verifierWith({}, { subject: { secret: SECRET, namespace: "app-a" } });
   const b = verifierWith({}, { subject: { secret: SECRET, namespace: "app-b" } });
-  const first = await a.verifier.verify({ account: ACCOUNT, password: PASSWORD });
+  const first = await a.verifier.verify(credentials);
   const second = await a.verifier.verify({ account: ACCOUNT.toLowerCase(), password: PASSWORD });
-  const other = await b.verifier.verify({ account: ACCOUNT, password: PASSWORD });
+  const other = await b.verifier.verify(credentials);
   assert.match(first.data?.sub ?? "", /^[A-Za-z0-9_-]{43}$/);
   assert.equal(first.data?.sub, second.data?.sub);
   assert.notEqual(first.data?.sub, other.data?.sub);

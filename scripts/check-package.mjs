@@ -17,14 +17,25 @@ async function checkConsumer(name, source, types = false) {
   await mkdir(dir);
   await writeFile(join(dir, "package.json"), JSON.stringify({ private: true, type: "module" }));
   run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund", source], dir);
+  const checks = `
+    assert.equal(typeof sdk.createCasClient().login, "function");
+    assert.ok(crypto.getSecretParam("synthetic"));
+    assert.equal(typeof identity.createCampusVerifier().verify, "function");
+    assert.ok(identity.describeCampusVerifyError({ code: "invalid_credentials" }));
+  `;
+  const imports = `import * as sdk from "${pkg.name}";
+    import * as crypto from "${pkg.name}/crypto";
+    import * as identity from "${pkg.name}/identity";`;
+  const requires = `const assert = require("node:assert/strict");
+    const sdk = require("${pkg.name}");
+    const crypto = require("${pkg.name}/crypto");
+    const identity = require("${pkg.name}/identity");`;
   await writeFile(
     join(dir, "smoke.mjs"),
-    `import assert from 'node:assert/strict'; import { createCasClient } from '${pkg.name}'; import { getSecretParam } from '${pkg.name}/crypto'; import { createCampusVerifier, describeCampusVerifyError } from '${pkg.name}/identity'; assert.equal(typeof createCasClient().login,'function'); assert.ok(getSecretParam('synthetic')); assert.equal(typeof createCampusVerifier().verify,'function'); assert.ok(describeCampusVerifyError({code:'invalid_credentials'}));`,
+    `import assert from "node:assert/strict";
+${imports}${checks}`,
   );
-  await writeFile(
-    join(dir, "smoke.cjs"),
-    `const assert=require('node:assert/strict'); const {createCasClient}=require('${pkg.name}'); const {getSecretParam}=require('${pkg.name}/crypto'); const {createCampusVerifier,describeCampusVerifyError}=require('${pkg.name}/identity'); assert.equal(typeof createCasClient().login,'function'); assert.ok(getSecretParam('synthetic')); assert.equal(typeof createCampusVerifier().verify,'function'); assert.ok(describeCampusVerifyError({code:'invalid_credentials'}));`,
-  );
+  await writeFile(join(dir, "smoke.cjs"), requires + checks);
   run(node, ["smoke.mjs"], dir);
   run(node, ["smoke.cjs"], dir);
   if (types) {
@@ -42,21 +53,16 @@ async function check(flag: boolean) {
   if (either.kind === 'ticket') either.ticket; else either.validation;
   const safe = await sdk.createCasClient().safeLogin({...opts,validate:true});
   if (safe.ok) safe.data.validation;
-  getSecretParam('synthetic');
+  crypto.getSecretParam('synthetic');
   const verified = await identity.createCampusVerifier().verify({account:'a',password:'b'});
   if (verified.ok) verified.data.schoolUid; else identity.describeCampusVerifyError(verified.error);
 }
 `;
-    await writeFile(
-      join(dir, "consumer.mts"),
-      `import * as sdk from '${pkg.name}'; import {getSecretParam} from '${pkg.name}/crypto'; import * as identity from '${pkg.name}/identity';\n` +
-        common,
-    );
-    await writeFile(
-      join(dir, "consumer.cts"),
-      `import sdk = require('${pkg.name}'); import crypto = require('${pkg.name}/crypto'); const {getSecretParam}=crypto; import identity = require('${pkg.name}/identity');\n` +
-        common,
-    );
+    await writeFile(join(dir, "consumer.mts"), imports + "\n" + common);
+    const cjsImports = `import sdk = require("${pkg.name}");
+      import crypto = require("${pkg.name}/crypto");
+      import identity = require("${pkg.name}/identity");`;
+    await writeFile(join(dir, "consumer.cts"), cjsImports + "\n" + common);
     await writeFile(
       join(dir, "tsconfig.json"),
       JSON.stringify({

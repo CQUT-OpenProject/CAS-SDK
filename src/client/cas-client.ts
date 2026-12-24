@@ -2,7 +2,7 @@ import "../polyfill.js";
 import { MemoryCookieJar } from "../cookie/cookie-jar.js";
 import type { ICookieJar } from "../cookie/types.js";
 import { getSecretParam } from "../crypto/encryptor.js";
-import { CasError } from "../errors/cas-error.js";
+import { CasError, isCasErrorOfKind } from "../errors/cas-error.js";
 import { defaultFetcher, extractResponseCookies, getHeader } from "../http/default-fetcher.js";
 import {
   abortable,
@@ -67,36 +67,32 @@ export class CasClient {
     const step = "fetchLoginPage";
     const signal = deadline(options.signal, options.timeoutMs);
     const appCode = options.applicationCode ?? this.applicationCode;
-    let url = `${this.uisBaseUrl}/center-auth-server/${encodeURIComponent(appCode)}/cas/login?service=${encodeURIComponent(serviceUrl)}&applicationCode=${encodeURIComponent(appCode)}`;
-    const headers = {
+    const encodedCode = encodeURIComponent(appCode);
+    let url = `${this.uisBaseUrl}/center-auth-server/${encodedCode}/cas/login?service=${encodeURIComponent(serviceUrl)}&applicationCode=${encodedCode}`;
+    const headers: Record<string, string> = {
       ...this.headers,
       Accept: "text/html,application/xml",
       Referer: serviceUrl,
       ...options.headers,
     };
+    const loadPage = () =>
+      this.request({ url, headers, method: "GET", signal }, options.cookieJar, step);
     let serviceWithClientId = serviceUrl;
     for (let redirects = 0; ; redirects++) {
-      let res: HttpResponse | undefined;
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          res = await this.request(
-            { url, headers, method: "GET", signal, redirect: "manual" },
-            options.cookieJar,
-            step,
-          );
-          if (res.status < 500 || attempt === 1) break;
-          discard(res);
-        } catch (error) {
-          if (attempt === 1 || !(error instanceof CasError) || error.kind !== "NETWORK_ERROR")
-            throw error;
-        }
+      let res = await loadPage().catch((error: unknown) => {
+        if (!isCasErrorOfKind(error, "NETWORK_ERROR")) throw error;
+        return undefined;
+      });
+      if (!res || res.status >= 500) {
+        if (res) discard(res);
         await retryDelay(signal);
+        res = await loadPage();
       }
-      if (!res) throw new CasError("NETWORK_ERROR", "fetchLoginPage: request failed", { step });
-      discard(res);
       this.checkUpstream(res, step);
+      discard(res);
       const finalUrl = res.url || url;
-      serviceWithClientId = new URL(finalUrl).searchParams.get("service") ?? serviceWithClientId;
+      const current = new URL(finalUrl);
+      serviceWithClientId = current.searchParams.get("service") ?? serviceWithClientId;
       if (!REDIRECTS.has(res.status)) {
         if (res.status !== 200)
           throw new CasError("PROTOCOL_ERROR", "fetchLoginPage: unexpected HTTP status", {
@@ -106,7 +102,7 @@ export class CasClient {
         return {
           finalUrl,
           serviceWithClientId,
-          casLoginUrl: resolveCasLoginUrl(this.uisBaseUrl, finalUrl, appCode),
+          casLoginUrl: resolveCasLoginUrl(this.uisBaseUrl, current.pathname, appCode),
         };
       }
       if (redirects === 5)
@@ -121,10 +117,9 @@ export class CasClient {
       } catch (cause) {
         throw new CasError("PROTOCOL_ERROR", "fetchLoginPage: invalid redirect", { step, cause });
       }
-      if (next.origin !== new URL(finalUrl).origin) {
+      if (next.origin !== current.origin) {
         for (const key of Object.keys(headers))
-          if (["cookie", "authorization"].includes(key.toLowerCase()))
-            delete (headers as Record<string, string>)[key];
+          if (["cookie", "authorization"].includes(key.toLowerCase())) delete headers[key];
       }
       url = next.href;
     }
@@ -156,21 +151,18 @@ export class CasClient {
         },
         body,
         signal,
-        redirect: "manual",
       },
       options.cookieJar,
       step,
     );
     this.checkUpstream(res, step);
     const text = await readResponse(res, signal, step, "PROTOCOL_ERROR");
+    const context = { step, status: res.status };
     let data: unknown;
     try {
       data = JSON.parse(text);
     } catch {
-      throw new CasError("PROTOCOL_ERROR", "doLogin: invalid JSON response", {
-        step,
-        status: res.status,
-      });
+      throw new CasError("PROTOCOL_ERROR", "doLogin: invalid JSON response", context);
     }
     if (
       !data ||
@@ -179,22 +171,16 @@ export class CasClient {
       !["number", "string"].includes(typeof data.code) ||
       !Number.isFinite(Number(data.code))
     )
-      throw new CasError("PROTOCOL_ERROR", "doLogin: missing response code", {
-        step,
-        status: res.status,
-      });
+      throw new CasError("PROTOCOL_ERROR", "doLogin: missing response code", context);
     if (res.status >= 300 && res.status < 400)
-      throw new CasError("PROTOCOL_ERROR", "doLogin: unexpected redirect", {
-        step,
-        status: res.status,
-      });
+      throw new CasError("PROTOCOL_ERROR", "doLogin: unexpected redirect", context);
     if (res.status >= 400 || Number(data.code) !== 200) {
       const captcha =
         "msg" in data && typeof data.msg === "string" && /验证码|captcha/i.test(data.msg);
       throw new CasError(
         captcha ? "CAPTCHA_REQUIRED" : "AUTH_FAILED",
         captcha ? "Captcha required" : "Campus credentials rejected",
-        { step, status: res.status },
+        context,
       );
     }
     return { code: 200 };
@@ -215,14 +201,13 @@ export class CasClient {
         url: url.href,
         method: "GET",
         headers: { ...this.headers, Referer: refererUrl, ...options.headers },
-        redirect: "manual",
         signal,
       },
       options.cookieJar,
       step,
     );
-    discard(res);
     this.checkUpstream(res, step);
+    discard(res);
     const location = getHeader(res.headers, "location");
     let ticket: string | null = null;
     if (REDIRECTS.has(res.status) && location) {
@@ -252,7 +237,6 @@ export class CasClient {
         url: `${this.uisBaseUrl}/center-auth-server/cas/serviceValidate?service=${encodeURIComponent(serviceUrl)}&ticket=${encodeURIComponent(ticket)}`,
         method: "GET",
         headers: { ...this.headers, Accept: "application/xml", ...options.headers },
-        redirect: "manual",
         signal,
       },
       options.cookieJar,
@@ -292,10 +276,9 @@ export class CasClient {
       );
       let disposed = false;
       const dispose = () => {
-        if (!disposed) {
-          disposed = true;
-          jar.clear();
-        }
+        if (disposed) return;
+        disposed = true;
+        jar.clear();
       };
       const session = {
         serviceWithClientId: page.serviceWithClientId,
@@ -303,13 +286,9 @@ export class CasClient {
         dispose,
         [Symbol.dispose]: dispose,
       };
-      if (options.validate)
-        return {
-          ...session,
-          kind: "validated",
-          validation: await this.validateServiceTicket(ticket, page.serviceWithClientId, steps),
-        };
-      return { ...session, kind: "ticket", ticket };
+      if (!options.validate) return { ...session, kind: "ticket", ticket };
+      const validation = await this.validateServiceTicket(ticket, page.serviceWithClientId, steps);
+      return { ...session, kind: "validated", validation };
     } catch (error) {
       jar.clear();
       throw error;
@@ -343,7 +322,7 @@ export class CasClient {
   }
 
   private async request(
-    req: HttpRequest,
+    req: Omit<HttpRequest, "redirect">,
     jar: ICookieJar | undefined,
     step: string,
   ): Promise<HttpResponse> {
@@ -357,7 +336,7 @@ export class CasClient {
     }
     let res: HttpResponse;
     try {
-      const pending = this.fetcher({ ...req, headers }).then((response) => {
+      const pending = this.fetcher({ ...req, headers, redirect: "manual" }).then((response) => {
         if (req.signal.aborted) {
           discard(response);
           throw abortError(req.signal, step);

@@ -3,7 +3,6 @@ import { CasError } from "../errors/cas-error.js";
 export interface XmlElement {
   name: string;
   namespace: string;
-  attributes: Record<string, string>;
   children: XmlElement[];
   text: string;
 }
@@ -24,6 +23,8 @@ function validChar(code: number): boolean {
     (code >= 0x10000 && code <= 0x10ffff)
   );
 }
+const predefined: Record<string, string> = { amp: "&", lt: "<", gt: ">", apos: "'", quot: '"' };
+
 function decode(text: string): string {
   let result = "";
   for (let i = 0; i < text.length;) {
@@ -34,7 +35,6 @@ function decode(text: string): string {
     const end = text.indexOf(";", i);
     if (end < 0) invalid();
     const entity = text.slice(i + 1, end);
-    const predefined: Record<string, string> = { amp: "&", lt: "<", gt: ">", apos: "'", quot: '"' };
     if (Object.hasOwn(predefined, entity)) result += predefined[entity];
     else {
       if (!/^#(?:[0-9]+|x[0-9a-fA-F]+)$/.test(entity)) invalid();
@@ -71,7 +71,7 @@ export function parseXml(input: string): XmlElement {
     const declaration = xml.match(
       /^<\?xml\s+version\s*=\s*(?:"1\.0"|'1\.0')(?:\s+encoding\s*=\s*(?:"[Uu][Tt][Ff]-8"|'[Uu][Tt][Ff]-8'))?(?:\s+standalone\s*=\s*(?:"(?:yes|no)"|'(?:yes|no)'))?\s*\?>/,
     )?.[0];
-    if (!declaration || !declaration.startsWith("<?xml")) invalid();
+    if (!declaration) invalid();
     pos = declaration.length;
   }
   while (pos < xml.length) {
@@ -166,7 +166,7 @@ export function parseXml(input: string): XmlElement {
       if (seen.has(id)) invalid();
       seen.add(id);
     }
-    const node: XmlElement = { name: localName, namespace, attributes, children: [], text: "" };
+    const node: XmlElement = { name: localName, namespace, children: [], text: "" };
     if (parent) parent.node.children.push(node);
     else {
       if (root) invalid();

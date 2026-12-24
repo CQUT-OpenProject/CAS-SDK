@@ -11,10 +11,14 @@ export function abortError(signal: AbortSignal, step: string): CasError {
   );
 }
 
-export function deadline(signal?: AbortSignal, timeoutMs = 30_000): AbortSignal {
+export function validateTimeout(timeoutMs: number): void {
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
     throw new CasError("CONFIGURATION_ERROR", "timeoutMs must be a positive 32-bit integer");
   }
+}
+
+export function deadline(signal?: AbortSignal, timeoutMs = 30_000): AbortSignal {
+  validateTimeout(timeoutMs);
   const timeout = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
@@ -54,7 +58,8 @@ export async function readResponse(
   }
   if (!response.body) return "";
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const decoder = new TextDecoder();
+  let text = "";
   let size = 0;
   try {
     while (true) {
@@ -66,15 +71,9 @@ export async function readResponse(
           step,
           status: response.status,
         });
-      chunks.push(chunk.value);
+      text += decoder.decode(chunk.value, { stream: true });
     }
-    const bytes = new Uint8Array(size);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.length;
-    }
-    return new TextDecoder().decode(bytes);
+    return text + decoder.decode();
   } catch (cause) {
     void reader.cancel().catch(() => {});
     if (cause instanceof CasError) throw cause;

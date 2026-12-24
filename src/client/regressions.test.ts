@@ -89,7 +89,7 @@ test("initial redirects stop after five hops and cancel unused bodies", async ()
       requests++;
       return {
         status: 302,
-        headers: { location: "/again" },
+        headers: { LoCaTiOn: ["/again", "/ignored"] },
         body: new ReadableStream({
           cancel() {
             cancelled++;
@@ -128,17 +128,14 @@ for (const stage of ["doLogin", "acquireServiceTicket", "validateServiceTicket"]
         return new Response(null, { status: 503 });
       },
     });
-    const promise =
-      stage === "doLogin"
-        ? client.doLogin(credentials, base, options())
-        : stage === "acquireServiceTicket"
-          ? client.acquireServiceTicket(
-              base + "/cas/login",
-              credentials.serviceUrl,
-              base,
-              options(),
-            )
-          : client.validateServiceTicket("ST-synthetic", credentials.serviceUrl);
+    const operations = {
+      doLogin: () => client.doLogin(credentials, base, options()),
+      acquireServiceTicket: () =>
+        client.acquireServiceTicket(base + "/cas/login", credentials.serviceUrl, base, options()),
+      validateServiceTicket: () =>
+        client.validateServiceTicket("ST-synthetic", credentials.serviceUrl),
+    };
+    const promise = operations[stage]();
     await assert.rejects(promise, { kind: "UPSTREAM_ERROR" });
     assert.equal(requests, 1);
   });
@@ -207,11 +204,9 @@ test("failure clears the login jar and safeLogin does not swallow programming er
   });
   const result = await client.safeLogin(credentials);
   assert.equal(result.ok, false);
-  if (!result.ok) {
-    assert.equal(result.error.kind, "CAPTCHA_REQUIRED");
-    assert.ok(!result.error.message.includes("synthetic-sensitive"));
-    assert.equal("rawResponse" in result.error, false);
-  }
+  assert.equal(result.error.kind, "CAPTCHA_REQUIRED");
+  assert.ok(!result.error.message.includes("synthetic-sensitive"));
+  assert.equal("rawResponse" in result.error, false);
   assert.equal(jar.getCookies(base).length, 0);
   const bug = new Error("programming bug");
   const broken = new CasClient({
@@ -222,29 +217,43 @@ test("failure clears the login jar and safeLogin does not swallow programming er
   await assert.rejects(broken.safeLogin(credentials), (error) => error === bug);
 });
 
+test("decodes split UTF-8 at the byte limit and releases the reader", async () => {
+  const xml = UIS_VALIDATION.replace("Test User", "中文");
+  const bytes = new TextEncoder().encode(xml);
+  const split = bytes.indexOf(0xe4) + 1;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes.slice(0, split));
+      controller.enqueue(bytes.slice(split));
+      controller.enqueue(new Uint8Array(65536 - bytes.length).fill(32));
+      controller.close();
+    },
+  });
+  const client = new CasClient({ fetcher: async () => ({ status: 200, headers: {}, body }) });
+  const result = await client.validateServiceTicket("ST-synthetic", credentials.serviceUrl);
+  assert.equal(result.userName, "中文");
+  assert.equal(body.locked, false);
+});
+
 for (const validate of [false, true])
   test(`stream limit cancels ${validate ? "XML" : "JSON"} response`, async () => {
     let cancelled = false;
-    const client = new CasClient({
-      fetcher: async () => ({
-        status: 200,
-        headers: {},
-        body: new ReadableStream({
-          start(c) {
-            c.enqueue(new Uint8Array(65536));
-            c.enqueue(new Uint8Array(1));
-          },
-          cancel() {
-            cancelled = true;
-          },
-        }),
-      }),
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(65536));
+        c.enqueue(new Uint8Array(1));
+      },
+      cancel() {
+        cancelled = true;
+      },
     });
+    const client = new CasClient({ fetcher: async () => ({ status: 200, headers: {}, body }) });
     const promise = validate
       ? client.validateServiceTicket("ST-synthetic", credentials.serviceUrl)
       : client.doLogin(credentials, base, options());
     await assert.rejects(promise, { kind: validate ? "VALIDATION_FAILED" : "PROTOCOL_ERROR" });
     assert.equal(cancelled, true);
+    assert.equal(body.locked, false);
   });
 
 test("body errors are network errors; invalid JSON is a protocol error", async () => {

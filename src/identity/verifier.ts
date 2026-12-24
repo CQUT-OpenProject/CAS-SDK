@@ -2,6 +2,7 @@ import { CasClient } from "../client/cas-client.js";
 import { DEFAULT_APPLICATION_CODE } from "../client/endpoints.js";
 import type { CasClientOptions, CasValidatedResult, Result } from "../client/types.js";
 import { CasError } from "../errors/cas-error.js";
+import { validateTimeout } from "../http/response.js";
 import { campusVerifyError, fromCasError, type CampusVerifyError } from "./errors.js";
 import { MemoryRateLimiter, type RateLimiter, type RateLimitScope } from "./rate-limiter.js";
 import { createSubjectDeriver, type SubjectDeriver, type SubjectOptions } from "./subject.js";
@@ -60,8 +61,7 @@ export class CampusVerifier {
     this.serviceUrl = options.serviceUrl ?? DEFAULT_CAS_SERVICE_URL;
     this.applicationCode = options.applicationCode ?? DEFAULT_APPLICATION_CODE;
     this.timeoutMs = options.timeoutMs ?? DEFAULT_VERIFY_TIMEOUT_MS;
-    if (!Number.isInteger(this.timeoutMs) || this.timeoutMs <= 0 || this.timeoutMs > 2_147_483_647)
-      throw new CasError("CONFIGURATION_ERROR", "timeoutMs must be a positive 32-bit integer");
+    validateTimeout(this.timeoutMs);
     this.deriveSubject = options.subject ? createSubjectDeriver(options.subject) : undefined;
     this.rateLimiter =
       options.rateLimiter === false ? undefined : (options.rateLimiter ?? new MemoryRateLimiter());

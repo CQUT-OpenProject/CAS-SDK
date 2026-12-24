@@ -16,11 +16,10 @@ export interface CasValidationSuccess {
 function fail(message: string): never {
   throw new CasError("VALIDATION_FAILED", message);
 }
-function children(node: XmlElement, name: string): XmlElement[] {
-  return node.children.filter((child) => child.namespace === CAS_NAMESPACE && child.name === name);
-}
 function single(node: XmlElement, name: string): XmlElement | undefined {
-  const matches = children(node, name);
+  const matches = node.children.filter(
+    (child) => child.namespace === CAS_NAMESPACE && child.name === name,
+  );
   if (matches.length > 1) fail(`CAS validation contains multiple ${name} elements`);
   return matches[0];
 }
@@ -36,14 +35,14 @@ export function parseCasValidationResponse(xml: string): CasValidationSuccess {
   const root = parseXml(xml);
   if (root.name !== "serviceResponse" || root.namespace !== CAS_NAMESPACE || root.text.trim())
     fail("Invalid CAS serviceResponse root");
-  const results = root.children.filter(
-    (child) =>
-      child.namespace === CAS_NAMESPACE &&
-      ["authenticationSuccess", "authenticationFailure"].includes(child.name),
-  );
-  if (results.length !== 1 || root.children.length !== 1)
+  const [result, extra] = root.children;
+  if (
+    extra ||
+    !result ||
+    result.namespace !== CAS_NAMESPACE ||
+    !["authenticationSuccess", "authenticationFailure"].includes(result.name)
+  )
     fail("CAS response must contain exactly one authentication result");
-  const result = results[0]!;
   if (result.name === "authenticationFailure") fail("CAS ticket validation failed");
   if (result.text.trim()) fail("Invalid CAS authenticationSuccess content");
   const userNode = single(result, "user");

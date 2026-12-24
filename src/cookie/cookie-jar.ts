@@ -27,11 +27,7 @@ export class MemoryCookieJar implements ICookieJar, Disposable {
     );
 
     // If Max-Age <= 0 or expired, do not add
-    if (isExpired(cookie)) {
-      return;
-    }
-
-    this.cookies.push(cookie);
+    if (!isExpired(cookie)) this.cookies.push(cookie);
   }
 
   public setCookies(rawCookies: string[], currentUrl: string): void {
@@ -65,8 +61,9 @@ export class MemoryCookieJar implements ICookieJar, Disposable {
   }
 
   public getCookieString(currentUrl: string): string {
-    const matching = this.getCookies(currentUrl);
-    return matching.map((c) => `${c.name}=${c.value}`).join("; ");
+    return this.getCookies(currentUrl)
+      .map((c) => `${c.name}=${c.value}`)
+      .join("; ");
   }
 
   public clear(): void {
@@ -79,8 +76,7 @@ export class MemoryCookieJar implements ICookieJar, Disposable {
 }
 
 function parseSetCookie(raw: string, defaultHost: string, defaultPath: string): Cookie | null {
-  const parts = raw.split(";").map((p) => p.trim());
-  const firstPart = parts[0];
+  const [firstPart, ...attributes] = raw.split(";").map((part) => part.trim());
   if (!firstPart) return null;
 
   const equalIdx = firstPart.indexOf("=");
@@ -91,22 +87,15 @@ function parseSetCookie(raw: string, defaultHost: string, defaultPath: string): 
 
   let domain = defaultHost.toLowerCase();
   let hostOnly = true;
-  let path = defaultPath.startsWith("/") ? defaultPath : "/";
-  // Default path in RFC 6265: directory of pathname
-  const lastSlash = path.lastIndexOf("/");
-  if (lastSlash > 0) {
-    path = path.slice(0, lastSlash);
-  } else if (lastSlash === 0 && path !== "/") {
-    path = "/";
-  }
-
+  // RFC 6265 default path is the directory of the request URL.
+  const lastSlash = defaultPath.lastIndexOf("/");
+  let path = defaultPath.startsWith("/") && lastSlash > 0 ? defaultPath.slice(0, lastSlash) : "/";
   let expires: Date | undefined;
   let maxAge: number | undefined;
   let secure = false;
   let httpOnly = false;
 
-  for (let i = 1; i < parts.length; i++) {
-    const part = parts[i];
+  for (const part of attributes) {
     if (!part) continue;
 
     const eq = part.indexOf("=");
@@ -114,21 +103,17 @@ function parseSetCookie(raw: string, defaultHost: string, defaultPath: string): 
     const val = eq >= 0 ? part.slice(eq + 1).trim() : "";
 
     if (key === "domain" && val) {
-      domain = val.startsWith(".") ? val.slice(1).toLowerCase() : val.toLowerCase();
+      domain = val.replace(/^\./, "").toLowerCase();
       hostOnly = false;
       if (!matchDomain(domain, defaultHost)) return null;
     } else if (key === "path" && val) {
       path = val;
     } else if (key === "expires" && val) {
       const parsed = new Date(val);
-      if (!isNaN(parsed.getTime())) {
-        expires = parsed;
-      }
+      if (!isNaN(parsed.getTime())) expires = parsed;
     } else if (key === "max-age" && val) {
       const parsed = parseInt(val, 10);
-      if (!isNaN(parsed)) {
-        maxAge = parsed;
-      }
+      if (!isNaN(parsed)) maxAge = parsed;
     } else if (key === "secure") {
       secure = true;
     } else if (key === "httponly") {
@@ -155,27 +140,18 @@ function isExpired(cookie: Cookie, now = Date.now()): boolean {
     if (cookie.maxAge <= 0) return true;
     return now >= cookie.createdAt + cookie.maxAge * 1000;
   }
-  if (cookie.expires !== undefined) {
-    return now >= cookie.expires.getTime();
-  }
-  return false;
+  return cookie.expires !== undefined && now >= cookie.expires.getTime();
 }
 
 function matchDomain(cookieDomain?: string, requestHost?: string): boolean {
   if (!cookieDomain || !requestHost) return false;
-  const cd = cookieDomain.toLowerCase();
-  const rh = requestHost.toLowerCase();
-  if (cd === rh) return true;
-  if (rh.endsWith("." + cd)) return true;
-  return false;
+  const domain = cookieDomain.toLowerCase();
+  const host = requestHost.toLowerCase();
+  return host === domain || host.endsWith("." + domain);
 }
 
 function matchPath(cookiePath?: string, requestPath?: string): boolean {
-  if (!cookiePath || !requestPath) return true;
-  if (cookiePath === "/" || cookiePath === requestPath) return true;
-  if (requestPath.startsWith(cookiePath)) {
-    if (cookiePath.endsWith("/")) return true;
-    if (requestPath.charAt(cookiePath.length) === "/") return true;
-  }
-  return false;
+  if (!cookiePath || !requestPath || cookiePath === requestPath) return true;
+  const prefix = cookiePath.endsWith("/") ? cookiePath : cookiePath + "/";
+  return requestPath.startsWith(prefix);
 }
