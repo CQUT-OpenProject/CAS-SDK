@@ -42,7 +42,7 @@ GitHub Actions 会将构建产物发布到 `release` 分支，并为每个版本
 pnpm add github:CQUT-OpenProject/CAS-SDK#release
 
 # 或锁定具体版本
-pnpm add github:CQUT-OpenProject/CAS-SDK#v2.1.0
+pnpm add github:CQUT-OpenProject/CAS-SDK#v2.1.1
 
 # 使用 npm 安装
 npm install github:CQUT-OpenProject/CAS-SDK#release
