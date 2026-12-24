@@ -13,7 +13,7 @@
 ## TypeScript and runtime support
 
 - Use strict TypeScript with `NodeNext`, explicit `.js` extensions on relative imports and `import type` for type-only imports. Follow `erasableSyntaxOnly` by avoiding enums, parameter properties and runtime namespaces. Follow `vite.config.ts` formatting (two spaces, double quotes, semicolons, trailing commas, LF, 100-column print width).
-- Keep runtime code dependency-free. CI tests Node.js 22 and 24. Browser support covers only the standalone crypto entry. Keep it independent of session and transport code. Full authentication on Edge and Bun remains unverified.
+- Keep runtime code dependency-free. CI tests the minimum supported Node.js versions, 22.24.0 and 24.24.0. Browser support covers only the standalone crypto entry. Keep it independent of session and transport code. Full authentication on Edge and Bun remains unverified.
 - Keep `package.json` exports, `vite.config.ts` entries and generated declarations aligned. Preserve public signatures, result discriminants and error codes unless a breaking change is authorized. Update `README.md` examples when changing public behavior.
 
 ## Code discipline and testing
@@ -24,7 +24,7 @@
 
 ## Validation
 
-Run commands from the repository root through Vite+ (`vp`). Verify development Node `24.21.0` and pnpm `10.34.9` with `vp env current`. Use `vp install` after cloning or dependency changes and `vp run dev` for watch builds.
+Run commands from the repository root through Vite+ (`vp`). Verify development Node `24.24.0` and pnpm `10.34.9` with `vp env current`. Use `vp install` after cloning or dependency changes and `vp run dev` for watch builds.
 
 Run focused tests during development (e.g. `vp test src/client/cas-client.test.ts`). For code changes, run:
 
